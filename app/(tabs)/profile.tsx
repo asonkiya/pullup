@@ -12,7 +12,8 @@ import {
   Linking,
 } from 'react-native';
 import { supabase } from '@/lib/supabase';
-import { COLORS, FONTS, FONT_SIZE, SPACING, RADIUS, SHADOWS } from '@/constants';
+import { COLORS, FONTS, FONT_SIZE, SPACING, RADIUS, SHADOWS, WEB_TERMS_URL, WEB_PRIVACY_URL } from '@/constants';
+import { unblockUser, useBlockedIds } from '@/lib/moderation';
 import { Avatar, HButton, Label, Card } from '@/components/ui';
 import type { UserRow } from '@/types/database';
 
@@ -23,6 +24,17 @@ export default function ProfileScreen() {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const blockedIds = useBlockedIds();
+  const [blockedNames, setBlockedNames] = useState<Record<string, string>>({});
+
+  // Names for the blocked list. Someone you no longer share a plan with can't
+  // be read, so they show as "Someone".
+  useEffect(() => {
+    if (blockedIds.size === 0) return;
+    supabase.from('users').select('id, display_name').in('id', [...blockedIds]).then(({ data }) => {
+      setBlockedNames(Object.fromEntries((data ?? []).map((u) => [u.id, u.display_name])));
+    });
+  }, [blockedIds]);
 
   useEffect(() => { load(); }, []);
 
@@ -91,7 +103,7 @@ export default function ProfileScreen() {
   }
 
   function openPrivacy() {
-    Linking.openURL('https://asonkiya.github.io/pullup/privacy-policy');
+    Linking.openURL(WEB_PRIVACY_URL);
   }
 
   return (
@@ -167,8 +179,26 @@ export default function ProfileScreen() {
             </Card>
           )}
 
+          {/* Blocked people */}
+          {blockedIds.size > 0 && (
+            <Card>
+              <Label>Blocked people</Label>
+              {[...blockedIds].map((blockedId) => (
+                <View key={blockedId} style={styles.fieldRow}>
+                  <Text style={styles.fieldValue}>{blockedNames[blockedId] ?? 'Someone'}</Text>
+                  <TouchableOpacity onPress={() => unblockUser(blockedId)}>
+                    <Text style={styles.editHint}>Unblock</Text>
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </Card>
+          )}
+
           <View style={styles.divider} />
 
+          <TouchableOpacity onPress={() => Linking.openURL(WEB_TERMS_URL)} style={styles.linkRow}>
+            <Text style={styles.linkText}>Terms of use</Text>
+          </TouchableOpacity>
           <TouchableOpacity onPress={openPrivacy} style={styles.linkRow}>
             <Text style={styles.linkText}>Privacy policy</Text>
           </TouchableOpacity>

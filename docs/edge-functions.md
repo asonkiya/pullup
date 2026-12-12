@@ -186,6 +186,7 @@ The actor is always excluded from the recipient list. `member_joined` additional
 1. Fetches all `plan_members` joined with `users(push_token)` using the service role key
 2. Filters out the actor and members without push tokens
 3. For `member_joined`, further filters to host only
+   Then drops anyone who has blocked the actor (`user_blocks`), and runs the caller's text through `clean_text()`
 4. Builds notification payload with title (plan name) and body (event-specific message)
 5. Posts batch to `https://exp.host/--/api/v2/push/send`
 6. Inspects per-recipient tickets in the response. For any ticket with `status='error'` and `details.error='DeviceNotRegistered'`, clears that user's `push_token` (self-healing for uninstalls).

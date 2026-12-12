@@ -154,6 +154,14 @@ export type PlanMessageRow = {
   created_at: string;
 };
 
+export type UserBlockRow = {
+  blocker_user_id: string;
+  blocked_user_id: string;
+  created_at: string;
+};
+
+export type ReportKind = 'message' | 'user' | 'plan';
+
 export type AnalyticsEventRow = {
   id: string;
   user_id: string | null;
@@ -237,6 +245,12 @@ export type Database = {
         Update: Partial<Omit<PlanMessageRow, 'id' | 'created_at'>>;
         Relationships: [];
       };
+      user_blocks: {
+        Row: UserBlockRow;
+        Insert: OptionalFields<UserBlockRow, 'created_at'>;
+        Update: Partial<UserBlockRow>;
+        Relationships: [];
+      };
       analytics_events: {
         Row: AnalyticsEventRow;
         Insert: OptionalFields<Omit<AnalyticsEventRow, 'id' | 'created_at'>, 'user_id' | 'plan_id' | 'properties_json'>;
@@ -248,6 +262,16 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      report_content: {
+        Args: {
+          p_kind: ReportKind;
+          p_reported_user_id?: string | null;
+          p_plan_id?: string | null;
+          p_message_id?: string | null;
+          p_reason?: string | null;
+        };
+        Returns: string;
+      };
       join_plan: {
         Args: { p_token: string };
         Returns: { plan_id: string; joined: boolean; invite_id: string; inviter_user_id: string }[];
