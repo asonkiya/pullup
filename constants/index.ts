@@ -142,3 +142,5 @@ export const VENUE_PROVIDER: VenueProvider =
 // ─── Web ──────────────────────────────────────────────────────────────────────
 // Join links that work without the app (site/api/join.js renders them).
 export const WEB_JOIN_URL = 'https://heypullup.com/join';
+export const WEB_TERMS_URL = 'https://heypullup.com/terms';
+export const WEB_PRIVACY_URL = 'https://heypullup.com/privacy-policy';

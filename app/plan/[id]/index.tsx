@@ -17,6 +17,7 @@ import { Feather } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { logEvent } from '@/lib/analytics';
+import { openModerationMenu, refreshBlockedIds } from '@/lib/moderation';
 import { rideUrl, directionsUrl } from '@/lib/affiliate';
 import { COLORS, FONTS, FONT_SIZE, SPACING, RADIUS, SHADOWS, AVATAR_COLORS, WEB_JOIN_URL } from '@/constants';
 import { NavHead, HButton, Avatar, AvatarRow, Label, Card, VibeChip, StatePill, ProgressBar, SkeletonList } from '@/components/ui';
@@ -138,16 +139,16 @@ export default function PlanDetailScreen() {
       setVoteInfo({ pickName: null, decideAt: null });
     }
 
-    // Last chat message
+    // Last chat message, skipping anyone this user has blocked.
+    const blocked = await refreshBlockedIds();
     const { data: msgs } = await supabase
       .from('plan_messages')
-      .select('body, users(display_name)')
+      .select('body, user_id, users(display_name)')
       .eq('plan_id', id!)
       .order('created_at', { ascending: false })
-      .limit(1);
-    if (msgs?.[0]) {
-      setLastMessage({ body: msgs[0].body, name: (msgs[0].users as any)?.display_name ?? '?' });
-    }
+      .limit(10);
+    const last = (msgs ?? []).find((m) => !blocked.has(m.user_id));
+    setLastMessage(last ? { body: last.body, name: (last.users as any)?.display_name ?? '?' } : null);
 
     setLoading(false);
   }
@@ -508,7 +509,14 @@ export default function PlanDetailScreen() {
             <Label>Crew · {members.length}</Label>
             <View style={styles.crewRow}>
               {members.map((m, i) => (
-                <Avatar key={m.id} name={m.users?.display_name ?? '?'} index={i} size={38} />
+                <TouchableOpacity
+                  key={m.id}
+                  activeOpacity={0.7}
+                  disabled={m.user_id === currentUserId}
+                  onPress={() => openModerationMenu({ userId: m.user_id, userName: m.users?.display_name ?? 'Someone', planId: id! })}
+                >
+                  <Avatar name={m.users?.display_name ?? '?'} index={i} size={38} />
+                </TouchableOpacity>
               ))}
               <TouchableOpacity style={styles.addCircle} onPress={shareInviteLink}>
                 <Feather name="plus" size={17} color={COLORS.textSecondary} />
@@ -634,10 +642,17 @@ export default function PlanDetailScreen() {
             <Label>Who's in</Label>
             <View style={styles.crewRow}>
               {members.map((m, i) => (
-                <View key={m.id} style={{ alignItems: 'center', gap: 4 }}>
+                // Tap someone else to report or block them.
+                <TouchableOpacity
+                  key={m.id}
+                  style={{ alignItems: 'center', gap: 4 }}
+                  activeOpacity={0.7}
+                  disabled={m.user_id === currentUserId}
+                  onPress={() => openModerationMenu({ userId: m.user_id, userName: m.users?.display_name ?? 'Someone', planId: id! })}
+                >
                   <Avatar name={m.users?.display_name ?? '?'} index={i} size={42} />
                   <Text style={styles.memberLabel}>{m.role === 'host' ? 'Host' : 'In'}</Text>
-                </View>
+                </TouchableOpacity>
               ))}
               <TouchableOpacity style={[styles.addCircle, { width: 42, height: 42, borderRadius: 21 }]} onPress={() => router.push(`/plan/${id}/invite`)}>
                 <Feather name="plus" size={17} color={COLORS.textSecondary} />

@@ -15,6 +15,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { COLORS, FONTS, FONT_SIZE, SPACING, RADIUS } from '@/constants';
 import { NavHead } from '@/components/ui';
+import { openModerationMenu, useBlockedIds } from '@/lib/moderation';
 import type { PlanMessageRow, UserRow } from '@/types/database';
 
 type MessageWithUser = PlanMessageRow & { users: UserRow };
@@ -26,6 +27,7 @@ export default function ChatScreen() {
   const [uid, setUid]       = useState<string | null>(null);
   const [myName, setMyName] = useState('Someone');
   const [planTitle, setPlanTitle] = useState('');
+  const blockedIds = useBlockedIds();
   const listRef = useRef<FlatList>(null);
   const router  = useRouter();
 
@@ -64,9 +66,16 @@ export default function ChatScreen() {
     const text = body.trim();
     if (!text || !uid) return;
     setBody('');
-    await supabase.from('plan_messages').insert({ plan_id: id!, user_id: uid, body: text, message_type: 'text' });
+    // Read the stored body back: the server filters it, and the push should
+    // carry the same words the chat shows.
+    const { data: saved } = await supabase
+      .from('plan_messages')
+      .insert({ plan_id: id!, user_id: uid, body: text, message_type: 'text' })
+      .select('body')
+      .single();
+    if (!saved) return;
     supabase.functions.invoke('notify', {
-      body: { event: 'chat_message', plan_id: id, actor_user_id: uid, extra: { actor_name: myName, plan_title: planTitle, message_body: text } },
+      body: { event: 'chat_message', plan_id: id, actor_user_id: uid, extra: { actor_name: myName, plan_title: planTitle, message_body: saved.body } },
     });
   }
 
@@ -78,7 +87,7 @@ export default function ChatScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <FlatList
           ref={listRef}
-          data={messages}
+          data={messages.filter((m) => !blockedIds.has(m.user_id))}
           keyExtractor={(m) => m.id}
           contentContainerStyle={styles.list}
           ListEmptyComponent={
@@ -88,14 +97,33 @@ export default function ChatScreen() {
           }
           renderItem={({ item }) => {
             const isMe = item.user_id === uid;
+            const name = item.users?.display_name ?? 'Someone';
+            // Report or block: hold a message, or tap the dots beside the name.
+            const openMenu = () => openModerationMenu({ userId: item.user_id, userName: name, planId: id!, messageId: item.id });
             return (
-              <View style={[styles.bubble, isMe ? styles.bubbleMe : styles.bubbleThem]}>
-                {!isMe && <Text style={styles.senderName}>{item.users?.display_name ?? '?'}</Text>}
+              <TouchableOpacity
+                style={[styles.bubble, isMe ? styles.bubbleMe : styles.bubbleThem]}
+                activeOpacity={isMe ? 1 : 0.8}
+                onLongPress={isMe ? undefined : openMenu}
+                disabled={isMe}
+              >
+                {!isMe && (
+                  <View style={styles.senderRow}>
+                    <Text style={styles.senderName}>{name}</Text>
+                    <TouchableOpacity
+                      onPress={openMenu}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      accessibilityLabel={`Report or block ${name}`}
+                    >
+                      <Feather name="more-horizontal" size={16} color={COLORS.textFaint} />
+                    </TouchableOpacity>
+                  </View>
+                )}
                 <Text style={[styles.bubbleText, isMe && styles.bubbleTextMe]}>{item.body}</Text>
                 <Text style={[styles.time, isMe && styles.timeMe]}>
                   {new Date(item.created_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
                 </Text>
-              </View>
+              </TouchableOpacity>
             );
           }}
         />
@@ -141,6 +169,7 @@ const styles = StyleSheet.create({
   bubble: { maxWidth: '80%', borderRadius: 16, padding: SPACING.sm, paddingHorizontal: SPACING.md, marginBottom: SPACING.xs, gap: 2 },
   bubbleThem: { backgroundColor: COLORS.surface, alignSelf: 'flex-start', borderBottomLeftRadius: 4 },
   bubbleMe:   { backgroundColor: COLORS.primary, alignSelf: 'flex-end', borderBottomRightRadius: 4 },
+  senderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SPACING.md },
   senderName: { fontSize: FONT_SIZE.xs, fontFamily: FONTS.semibold, color: COLORS.primary, marginBottom: 2, includeFontPadding: false },
   bubbleText: { fontSize: FONT_SIZE.md, fontFamily: FONTS.regular, color: COLORS.text, lineHeight: 20, includeFontPadding: false },
   bubbleTextMe: { color: '#fff' },

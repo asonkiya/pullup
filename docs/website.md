@@ -9,6 +9,7 @@ every PR gets a preview URL. No build step; `site/vercel.json` holds the routing
 | `/` | Landing page |
 | `/privacy-policy` | Privacy policy |
 | `/support` | Support + FAQ (App Store Connect support URL) |
+| `/terms` | Terms of use, including the no-abuse rules and how to report (App Store guideline 1.2) |
 | `/join/<token>` | Guest join page (`api/join.js` renders `join.html` + `join.js`); see below |
 | `/join/<token>/calendar.ics` | The plan as a calendar event with a 1-hour reminder (`api/calendar.js`) |
 | `/.well-known/apple-app-site-association` | Universal links: `/join/*` opens the app |

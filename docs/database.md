@@ -107,9 +107,9 @@ with no policies.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | bigint PK | Identity |
-| `plan_id` | uuid FK | ON DELETE CASCADE |
+| `plan_id` | uuid FK | Nullable (a report about a person has no plan), ON DELETE CASCADE |
 | `user_id` | uuid FK | Recipient, ON DELETE CASCADE |
-| `kind` | text | `tomorrow`, `vote`, `locked`, `host_pick`, `starting`, `leave`, `ended` |
+| `kind` | text | `tomorrow`, `vote`, `locked`, `host_pick`, `starting`, `leave`, `ended`, `arrived:<user id>`, `report:<report id>` |
 | `plan_time` | timestamptz | The plan time the push was for |
 | `title` / `body` | text | Push text |
 | `route` | text | Where a tap lands, nullable |
@@ -298,6 +298,48 @@ Group chat messages within a plan.
 | `body` | text | Message content |
 | `created_at` | timestamptz | Default `now()` |
 
+### `content_reports`
+
+Reports of a message, person or plan, and one row per block. See moderation.md.
+Written only by `report_content()` and the `user_blocks` trigger; each insert
+pushes to the moderators.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | Auto-generated |
+| `kind` | text | `message`, `user`, `plan`, `block` |
+| `reporter_user_id` | uuid FK | ON DELETE SET NULL |
+| `reported_user_id` | uuid FK | ON DELETE SET NULL |
+| `plan_id` | uuid FK | Nullable, ON DELETE SET NULL |
+| `message_id` | uuid | No FK: the report outlives the message |
+| `reason` | text | Chosen in the app |
+| `content` | text | Copy of what was reported, taken server-side |
+| `status` | text | `open` (default), `actioned`, `dismissed` |
+| `resolution` | text | What the moderator did |
+| `created_at` / `resolved_at` | timestamptz | |
+
+**RLS:** `content_reports_select_own` — reporters can read their own reports. No client writes.
+
+### `user_blocks`
+
+Who has blocked whom. The app hides a blocked person's messages; `notify`
+skips their pushes.
+
+| Column | Type | Notes |
+|---|---|---|
+| `blocker_user_id` | uuid FK | ON DELETE CASCADE |
+| `blocked_user_id` | uuid FK | ON DELETE CASCADE |
+| `created_at` | timestamptz | Default `now()` |
+
+**Constraints:** PK `(blocker_user_id, blocked_user_id)`; can't block yourself.
+
+**RLS:** select / insert / delete own rows (`blocker_user_id = auth.uid()`).
+
+### `blocked_terms`, `moderators`
+
+Server-only (RLS on, no policies). `blocked_terms(term)` is the word list for
+`clean_text()`. `moderators(user_id)` is who gets a push for each report.
+
 ### `analytics_events`
 
 Funnel and monetization event tracking, written by `lib/analytics.ts` (fire-and-forget — never blocks the UI).
@@ -331,6 +373,14 @@ TRIGGER on auth.users AFTER INSERT
 
 Auto-creates a row in `public.users` when a new auth user signs up. Extracts `display_name` from `raw_user_meta_data`, falling back to the email prefix.
 
+### Moderation functions
+
+| Function | Who | What |
+|---|---|---|
+| `report_content(kind, reported_user_id, plan_id, message_id, reason)` | authenticated | Files a report. The caller must share the plan (or any plan) with what they report |
+| `clean_text(text)` | server | Replaces listed words with `***`. Runs in triggers on `plan_messages.body`, `plans.title`, `users.display_name` |
+| `mod_remove_content(report_id)`, `mod_eject_user(user_id)`, `mod_dismiss(report_id)` | SQL editor | Act on a report (moderation.md). `moderation_queue` lists open reports |
+
 ## Cascade behaviour
 
 Deleting a `plans` row cascades to:
@@ -358,3 +408,4 @@ So `delete from public.plans;` is a clean wipe of all plan data while leaving `u
 | `20260624082429_rename_google_place_id_to_mapbox_id.sql` | Renamed `google_place_id` column (intermediate rename, superseded below) |
 | `20260625041146_toggle_place_provider.sql` | Renamed column to `place_id` (generic); added `provider text not null default 'google'`; updated unique constraint |
 | `20260625043103_add_plan_destination_coords.sql` | Added `selected_place_lat`, `selected_place_lng` to `plans`; backfilled from `venue_candidates` |
+| `20261212000000_moderation.sql` | Word filter, `content_reports`, `user_blocks`, moderator pushes and tools |
