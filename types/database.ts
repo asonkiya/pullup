@@ -262,6 +262,10 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      claim_guest: {
+        Args: { p_code: string };
+        Returns: number;
+      };
       report_content: {
         Args: {
           p_kind: ReportKind;

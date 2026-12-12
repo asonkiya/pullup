@@ -16,6 +16,7 @@ import { supabase } from './supabase';
  *   crew_invited — recent-crew member pinged from the invite screen
  *   plan_state_changed — host started/ended/cancelled/reopened ({ from, to })
  *   plan_joined carries { source: 'link' } and the inviter's id
+ *   guest_claimed — a web guest's plans moved onto their new account ({ plans })
  *
  * Monetization:
  *   affiliate_click — a high-intent click on a "Get a ride" CTA
@@ -34,6 +35,7 @@ export type AnalyticsEvent =
   | 'invite_shared'
   | 'spot_shared'
   | 'crew_invited'
+  | 'guest_claimed'
   | 'plan_state_changed'
   | 'affiliate_click'
   | 'navigate_click';

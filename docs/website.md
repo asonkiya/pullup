@@ -65,6 +65,13 @@ on Android. Once the spot is locked, **Send to the chat** opens the share sheet
 with "📍 Tacos on Franklin, Fri 7:30 PM" and the join link, whose preview shows
 the spot; without a share sheet it copies the text.
 
+A guest who gets the app keeps their plans. Once a guest has joined, the
+"I have the app" links become `pullup://join/<token>?claim=<code>`
+(`create_guest_claim()`). The app passes the code to `claim_guest()`, which
+moves the guest's seats, votes and messages to the signed-in account, gives a
+freshly made account the guest's name, and deletes the guest. It only works
+from the browser the guest joined in, since that is where the guest lives.
+
 The session is kept in localStorage, so reopening the link returns to the plan.
 Anonymous accounts can't create plans (`plans_insert_creator`). Web guests get
 no push notifications.
@@ -72,8 +79,6 @@ no push notifications.
 Vercel env vars: `SUPABASE_URL`, `SUPABASE_ANON_KEY` (both public).
 
 ## Later
-- Guest → full account: when a web guest installs the app, link the anonymous
-  user (`updateUser` with email / `linkIdentity`) so they keep their plans.
 - Turn on CAPTCHA for anonymous sign-ins if spam shows up (Supabase rate-limits
   them per IP by default).
 - ETA sharing from the web page (browser geolocation while the tab is open).
