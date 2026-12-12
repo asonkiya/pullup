@@ -465,6 +465,8 @@
       }
     }
     if (!state.preview) return sb ? show('view-gone') : fail('Open this invite in the Pull Up app.');
+    // Top of the funnel: someone who hasn't joined yet is looking at the invite.
+    if (sb) sb.rpc('log_invite_view', { p_token: token }).then(function () {}, function () {});
     renderInvite(state.preview);
   }
 

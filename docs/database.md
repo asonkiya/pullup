@@ -339,6 +339,11 @@ skips their pushes.
 
 Server-only (RLS on, no policies). `blocked_terms(term)` is the word list for
 `clean_text()`. `moderators(user_id)` is who gets a push for each report.
+### `invite_view_counts`
+
+Opens of an invite link on the guest page, one row per link per day
+(`token`, `day`, `views`). Written by `log_invite_view(token)`, which anyone
+can call; read by `funnel_report()` (analytics-queries.md). Server-only.
 
 ### `analytics_events`
 
@@ -409,3 +414,4 @@ So `delete from public.plans;` is a clean wipe of all plan data while leaving `u
 | `20260625041146_toggle_place_provider.sql` | Renamed column to `place_id` (generic); added `provider text not null default 'google'`; updated unique constraint |
 | `20260625043103_add_plan_destination_coords.sql` | Added `selected_place_lat`, `selected_place_lng` to `plans`; backfilled from `venue_candidates` |
 | `20261212000000_moderation.sql` | Word filter, `content_reports`, `user_blocks`, moderator pushes and tools |
+| `20261212010000_funnel_report.sql` | `funnel_report()`, `invite_view_counts`, `log_invite_view()` |
