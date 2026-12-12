@@ -12,6 +12,7 @@
   'use strict';
 
   var APP_STORE = 'https://apps.apple.com/app/id6790259365';
+  var APP_LINK_IDS = ['btn-open-app', 'btn-open-app-2', 'btn-open-app-3'];
   var SHORT_LIST = 4;
   var boot = window.__JOIN__ || {};
   var token = boot.token || (location.pathname.match(/^\/join\/([A-Za-z0-9_-]{8,64})\/?$/) || [])[1] || '';
@@ -196,8 +197,23 @@
 
   // ── plan ───────────────────────────────────────────────────
 
+  // A guest who gets the app keeps this plan: the "open in app" links carry a
+  // one-time code that the app trades for everything this guest did
+  // (claim_guest). Only guests get a code; the call fails quietly otherwise.
+  function addClaimToAppLinks() {
+    if (state.claimAsked || !sb || !token) return;
+    state.claimAsked = true;
+    sb.rpc('create_guest_claim').then(function (r) {
+      if (r.error || !r.data) return;
+      APP_LINK_IDS.forEach(function (id) {
+        $(id).href = 'pullup://join/' + token + '?claim=' + encodeURIComponent(r.data);
+      });
+    }, function () {});
+  }
+
   async function loadPlan() {
     var id = state.planId;
+    addClaimToAppLinks();
     var results = await Promise.all([
       sb.from('plans').select('id, title, state, scheduled_for, arrival_time, voting_enabled, anchor_lat, selected_place_id, selected_place_name, selected_place_lat, selected_place_lng').eq('id', id).single(),
       sb.from('plan_members').select('user_id, role, rsvp_status, departure_status, users(display_name)').eq('plan_id', id),
@@ -425,7 +441,7 @@
 
   // ── wiring ─────────────────────────────────────────────────
 
-  ['btn-open-app', 'btn-open-app-2', 'btn-open-app-3'].forEach(function (id) {
+  APP_LINK_IDS.forEach(function (id) {
     $(id).href = token ? 'pullup://join/' + token : APP_STORE;
   });
   $('name-form').addEventListener('submit', function (e) {

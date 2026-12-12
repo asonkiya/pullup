@@ -339,6 +339,15 @@ skips their pushes.
 
 Server-only (RLS on, no policies). `blocked_terms(term)` is the word list for
 `clean_text()`. `moderators(user_id)` is who gets a push for each report.
+### `guest_claims`
+
+One-time codes that let a web guest carry their plans into the app
+(`code`, `guest_user_id`, `expires_at`: 30 days). Server-only.
+`create_guest_claim()` (guests only) returns the caller's code;
+`claim_guest(code)` (accounts only) moves the guest's `plan_members`,
+`venue_swipes`, `plan_messages` and the rest to the caller and deletes the
+guest. See website.md.
+
 ### `invite_view_counts`
 
 Opens of an invite link on the guest page, one row per link per day
@@ -415,3 +424,4 @@ So `delete from public.plans;` is a clean wipe of all plan data while leaving `u
 | `20260625043103_add_plan_destination_coords.sql` | Added `selected_place_lat`, `selected_place_lng` to `plans`; backfilled from `venue_candidates` |
 | `20261212000000_moderation.sql` | Word filter, `content_reports`, `user_blocks`, moderator pushes and tools |
 | `20261212010000_funnel_report.sql` | `funnel_report()`, `invite_view_counts`, `log_invite_view()` |
+| `20261213000000_guest_claim.sql` | `guest_claims`, `create_guest_claim()`, `claim_guest()`: web guests keep their plans in the app |
