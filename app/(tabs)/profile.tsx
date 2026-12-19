@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   Linking,
 } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { COLORS, FONTS, FONT_SIZE, SPACING, RADIUS, SHADOWS, WEB_TERMS_URL, WEB_PRIVACY_URL } from '@/constants';
 import { unblockUser, useBlockedIds } from '@/lib/moderation';
@@ -24,7 +25,18 @@ export default function ProfileScreen() {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const router = useRouter();
   const blockedIds = useBlockedIds();
+  // null: not a moderator (the row stays hidden). Otherwise the open reports.
+  const [openReports, setOpenReports] = useState<number | null>(null);
+
+  // Checked each time the tab comes into view, so the count is current after
+  // handling reports. An app or server without moderation errors and hides it.
+  useFocusEffect(useCallback(() => {
+    supabase.rpc('mod_list_reports', { p_status: 'open' }).then(({ data, error }) => {
+      setOpenReports(error ? null : (data ?? []).length);
+    });
+  }, []));
   const [blockedNames, setBlockedNames] = useState<Record<string, string>>({});
 
   // Names for the blocked list. Someone you no longer share a plan with can't
@@ -191,6 +203,19 @@ export default function ProfileScreen() {
                   </TouchableOpacity>
                 </View>
               ))}
+            </Card>
+          )}
+
+          {/* Moderation (moderators only) */}
+          {openReports !== null && (
+            <Card>
+              <Label>Moderation</Label>
+              <TouchableOpacity style={styles.fieldRow} onPress={() => router.push('/moderation')}>
+                <Text style={styles.fieldValue}>
+                  {openReports === 0 ? 'No open reports' : `${openReports} open ${openReports === 1 ? 'report' : 'reports'}`}
+                </Text>
+                <Text style={styles.editHint}>Open</Text>
+              </TouchableOpacity>
             </Card>
           )}
 

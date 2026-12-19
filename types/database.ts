@@ -162,6 +162,26 @@ export type UserBlockRow = {
 
 export type ReportKind = 'message' | 'user' | 'plan';
 
+// A report as a moderator sees it (mod_list_reports). 'block' reports are
+// filed by the database when someone blocks a person.
+export type ReportStatus = 'open' | 'actioned' | 'dismissed';
+export type ModAction = 'remove' | 'eject' | 'dismiss';
+export type ModReport = {
+  id: string;
+  created_at: string;
+  kind: ReportKind | 'block';
+  reason: string | null;
+  content: string | null;
+  status: ReportStatus;
+  resolution: string | null;
+  resolved_at: string | null;
+  reporter: string | null;
+  reported_user_id: string | null;
+  reported: string | null;
+  plan_id: string | null;
+  plan_title: string | null;
+};
+
 export type AnalyticsEventRow = {
   id: string;
   user_id: string | null;
@@ -274,6 +294,18 @@ export type Database = {
           p_message_id?: string | null;
           p_reason?: string | null;
         };
+        Returns: string;
+      };
+      is_moderator: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
+      mod_list_reports: {
+        Args: { p_status?: ReportStatus };
+        Returns: ModReport[];
+      };
+      mod_act: {
+        Args: { p_report_id: string; p_action: ModAction };
         Returns: string;
       };
       join_plan: {

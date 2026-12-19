@@ -14,7 +14,33 @@ Every report sends a push to each account in the `moderators` table.
 
 ## Handling a report (within 24 hours)
 
-Run these in the Supabase SQL editor.
+Every report sends a push; tapping it opens the **Moderation** screen
+(`app/moderation.tsx`). It is also on the Profile tab, as a "Moderation" card
+with the number of open reports. Only accounts in `moderators` see the card,
+and the server checks again on every call.
+
+Each open report shows what was reported, who by, and how long ago (red once it
+is 18 hours old). Three actions, each behind a confirmation:
+
+| Action | What it does |
+|---|---|
+| **Remove content** | Deletes the message, or replaces the plan title with "Plan" or the name with "Someone". Closes the report |
+| **Eject user** | Signs the person out for good, deletes their messages, removes them from every plan, cancels plans they host, and closes every open report about them. Asks twice. A moderator can't be ejected this way |
+| **Dismiss** | Closes the report with nothing removed |
+
+A report of kind `block` has no single item to remove: read the content (the
+person's last messages in the plans they share with the blocker), then eject or
+dismiss.
+
+An ejected person's access token keeps working until it expires (up to an
+hour); their content is already gone.
+
+The screen calls `mod_list_reports()` and `mod_act()`, which check the caller
+is a moderator and then use the tools below.
+
+### Without the app
+
+The same tools from the Supabase SQL editor:
 
 ```sql
 -- What's waiting
@@ -23,20 +49,15 @@ select * from moderation_queue;
 -- Remove the reported message / plan title / display name
 select mod_remove_content('<report id>');
 
--- Eject the person: signed out, can't sign back in, messages deleted,
--- removed from every plan, their open reports closed
+-- Eject the person
 select mod_eject_user('<reported_user_id>');
 
 -- Nothing wrong
 select mod_dismiss('<report id>');
 ```
 
-A report of kind `block` has no single item to remove: read `content` (the
-person's last messages in the plans they share with the blocker), then eject or
-dismiss.
-
-An ejected person's access token keeps working until it expires (up to an
-hour); their content is already gone.
+There is no un-eject in the app. To reverse one, clear `banned_until` on the
+person's row in `auth.users`; their messages and plan seats are not restored.
 
 ## Tuning the filter
 
@@ -54,4 +75,5 @@ word whose endings collide with an ordinary one ("spic" + "es").
 insert into moderators (user_id) select id from users where email = 'someone@example.com';
 ```
 
-They need the app installed with notifications on to get the push.
+They need the app installed with notifications on to get the push. The
+Moderation card appears on their Profile tab the next time they open it.

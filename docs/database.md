@@ -394,6 +394,9 @@ Auto-creates a row in `public.users` when a new auth user signs up. Extracts `di
 | `report_content(kind, reported_user_id, plan_id, message_id, reason)` | authenticated | Files a report. The caller must share the plan (or any plan) with what they report |
 | `clean_text(text)` | server | Replaces listed words with `***`. Runs in triggers on `plan_messages.body`, `plans.title`, `users.display_name` |
 | `mod_remove_content(report_id)`, `mod_eject_user(user_id)`, `mod_dismiss(report_id)` | SQL editor | Act on a report (moderation.md). `moderation_queue` lists open reports |
+| `is_moderator()` | authenticated | Whether the caller is in `moderators` |
+| `mod_list_reports(status default 'open')` | moderators | Reports with reporter, reported person and plan title. Open ones oldest first, up to 100. Raises for anyone else |
+| `mod_act(report_id, action)` | moderators | `remove`, `eject` or `dismiss` an open report, through the three tools above. Won't eject a moderator. Raises for anyone else |
 
 ## Cascade behaviour
 
@@ -425,3 +428,4 @@ So `delete from public.plans;` is a clean wipe of all plan data while leaving `u
 | `20261212000000_moderation.sql` | Word filter, `content_reports`, `user_blocks`, moderator pushes and tools |
 | `20261212010000_funnel_report.sql` | `funnel_report()`, `invite_view_counts`, `log_invite_view()` |
 | `20261213000000_guest_claim.sql` | `guest_claims`, `create_guest_claim()`, `claim_guest()`: web guests keep their plans in the app |
+| `20261219000000_moderation_screen.sql` | `is_moderator()`, `mod_list_reports()`, `mod_act()` for the in-app moderation screen; report pushes open `/moderation` |
