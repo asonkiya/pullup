@@ -11,6 +11,7 @@ import {
   SafeAreaView,
   Linking,
 } from 'react-native';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { supabase } from '@/lib/supabase';
 import { hasPendingRoute } from '@/lib/pendingRoute';
 import { Feather } from '@expo/vector-icons';
@@ -21,21 +22,60 @@ export default function LoginScreen() {
   const [email, setEmail]     = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [appleAvailable, setAppleAvailable] = useState(false);
   // Nobody gets in without agreeing to the terms (App Store guideline 1.2).
   const [agreed, setAgreed]   = useState(false);
 
   // Arriving from an invite link almost always means a new user.
   useEffect(() => {
     hasPendingRoute().then((pending) => { if (pending) setMode('signup'); });
+    AppleAuthentication.isAvailableAsync().then(setAppleAvailable).catch(() => {});
   }, []);
+
+  function requireAgreed() {
+    if (agreed) return true;
+    Alert.alert('Agree to the terms first', 'Tick the box to agree to the Terms of Use and Privacy Policy.');
+    return false;
+  }
+
+  async function signInWithApple() {
+    if (!requireAgreed()) return;
+    try {
+      const credential = await AppleAuthentication.signInAsync({
+        requestedScopes: [
+          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+          AppleAuthentication.AppleAuthenticationScope.EMAIL,
+        ],
+      });
+      if (!credential.identityToken) throw new Error('No identity token from Apple');
+      setLoading(true);
+      const { data, error } = await supabase.auth.signInWithIdToken({
+        provider: 'apple',
+        token: credential.identityToken,
+      });
+      if (error) throw error;
+      // Apple only shares the name on the very first sign-in, so save it now
+      // instead of falling back to an email-prefix display name.
+      const name = [credential.fullName?.givenName, credential.fullName?.familyName].filter(Boolean).join(' ');
+      if (name && data.user) {
+        await supabase.from('users').update({ display_name: name }).eq('id', data.user.id);
+      }
+      if (data.user && !data.user.user_metadata?.terms_accepted_at) {
+        await supabase.auth.updateUser({ data: { terms_accepted_at: new Date().toISOString() } });
+      }
+    } catch (e: unknown) {
+      if ((e as { code?: string }).code !== 'ERR_REQUEST_CANCELED') {
+        Alert.alert('Sign in with Apple failed', e instanceof Error ? e.message : 'Try again.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function submit() {
     const e = email.trim().toLowerCase();
     if (!e || !password) { Alert.alert('Enter your email and password'); return; }
-    if (!agreed) {
-      Alert.alert('Agree to the terms first', 'Tick the box to agree to the Terms of Use and Privacy Policy.');
-      return;
-    }
+    if (!requireAgreed()) return;
     setLoading(true);
     if (mode === 'signin') {
       const { error } = await supabase.auth.signInWithPassword({ email: e, password });
@@ -133,6 +173,20 @@ export default function LoginScreen() {
               {loading ? '…' : mode === 'signin' ? 'Sign in' : 'Create account'}
             </Text>
           </TouchableOpacity>
+          {appleAvailable && (
+            <>
+              <Text style={styles.divider}>or</Text>
+              <AppleAuthentication.AppleAuthenticationButton
+                buttonType={mode === 'signup'
+                  ? AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP
+                  : AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+                buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+                cornerRadius={RADIUS.button}
+                style={styles.appleBtn}
+                onPress={signInWithApple}
+              />
+            </>
+          )}
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -196,6 +250,8 @@ const styles = StyleSheet.create({
   },
   submitBtnDisabled: { opacity: 0.6 },
   submitBtnText: { color: '#fff', fontSize: FONT_SIZE.md, fontFamily: FONTS.semibold, includeFontPadding: false },
+  appleBtn: { height: 52, width: '100%' },
+  divider: { fontSize: FONT_SIZE.xs, fontFamily: FONTS.medium, color: COLORS.textFaint, textAlign: 'center', marginTop: SPACING.xs, includeFontPadding: false },
   agreeRow: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm, paddingVertical: SPACING.xs },
   checkbox: {
     width: 22,

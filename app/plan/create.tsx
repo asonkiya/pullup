@@ -17,6 +17,7 @@ import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { logEvent } from '@/lib/analytics';
+import { askForPushAfter } from '@/lib/push';
 import * as Location from 'expo-location';
 import { COLORS, FONTS, FONT_SIZE, SPACING, RADIUS, VENUE_PROVIDER } from '@/constants';
 import { NavHead, VibeChip } from '@/components/ui';
@@ -161,6 +162,7 @@ export default function CreatePlanScreen() {
 
     setLoading(false);
     router.replace(`/plan/${plan.id}/invite`);
+    askForPushAfter('created');
   }
 
   // Fill the plan's list of spots now. It used to be filled only when someone
