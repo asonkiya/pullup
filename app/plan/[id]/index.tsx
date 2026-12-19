@@ -17,13 +17,26 @@ import { Feather } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { logEvent } from '@/lib/analytics';
+import { openModerationMenu, refreshBlockedIds } from '@/lib/moderation';
 import { rideUrl, directionsUrl } from '@/lib/affiliate';
-import { COLORS, FONTS, FONT_SIZE, SPACING, RADIUS, SHADOWS, AVATAR_COLORS, AUTO_SELECT_THRESHOLD, AUTO_SELECT_MIN_VOTES, inviteUrl } from '@/constants';
+import { COLORS, FONTS, FONT_SIZE, SPACING, RADIUS, SHADOWS, AVATAR_COLORS, WEB_JOIN_URL } from '@/constants';
 import { NavHead, HButton, Avatar, AvatarRow, Label, Card, VibeChip, StatePill, ProgressBar, SkeletonList } from '@/components/ui';
 import { LiveMap, type LiveMember } from '@/components/LiveMap';
 import type { PlanRow, PlanMemberRow, UserRow, DepartureStatus, VenueCandidateRow } from '@/types/database';
 
 type MemberWithUser = PlanMemberRow & { users: UserRow };
+
+// "Sam's pick: Tacos. Settles Fri, 4:30 PM unless the crew picks something else."
+function voteSummary(info: { pickName: string | null; decideAt: string | null }, isHost: boolean, hostName?: string | null): string {
+  const settled = info.decideAt
+    ? new Date(info.decideAt).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+    : null;
+  if (!info.pickName) return `Most likes wins. Settles ${settled}.`;
+  const whose = isHost ? 'Your pick' : `${hostName ?? 'The host'}'s pick`;
+  return settled
+    ? `${whose}: ${info.pickName}. Settles ${settled} unless the crew picks something else.`
+    : `${whose}: ${info.pickName}, unless the crew picks something else.`;
+}
 
 export default function PlanDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -32,6 +45,7 @@ export default function PlanDetailScreen() {
   const [venueDetails, setVenueDetails] = useState<VenueCandidateRow | null>(null);
   const [swipeProgress, setSwipeProgress] = useState({ swiped: 0, total: 0 });
   const [tieCount, setTieCount] = useState(0);
+  const [voteInfo, setVoteInfo] = useState<{ pickName: string | null; decideAt: string | null }>({ pickName: null, decideAt: null });
   const [lastMessage, setLastMessage] = useState<{ body: string; name: string } | null>(null);
   const [memberLocations, setMemberLocations] = useState<LiveMember[]>([]);
   const [loading, setLoading] = useState(true);
@@ -109,37 +123,32 @@ export default function PlanDetailScreen() {
       .eq('user_id', uid!);
     setSwipeProgress({ swiped: swiped ?? 0, total: total ?? 0 });
 
-    // Tie detection: ≥2 candidates at the auto-select threshold with equal
-    // top vote counts means the host needs to break it in the face-off.
-    if (planRes.data?.state === 'open' && membersRes.data?.length) {
-      const { data: allRight } = await supabase
-        .from('venue_swipes')
-        .select('venue_candidate_id')
-        .eq('plan_id', id!)
-        .eq('direction', 'right');
-      const counts = new Map<string, number>();
-      for (const s of allRight ?? []) {
-        counts.set(s.venue_candidate_id, (counts.get(s.venue_candidate_id) ?? 0) + 1);
+    // Where the vote stands: a tie for the host to break, the host's pick (the
+    // default if the crew doesn't choose) and when the plan settles itself.
+    if (planRes.data?.state === 'open') {
+      const { data: vs } = await supabase.rpc('vote_status', { p_plan_id: id! }).maybeSingle();
+      setTieCount(vs?.tie ? vs.leader_ids.length : 0);
+      let pickName: string | null = null;
+      if (vs?.host_pick_candidate_id) {
+        const { data: pick } = await supabase.from('venue_candidates').select('name').eq('id', vs.host_pick_candidate_id).maybeSingle();
+        pickName = pick?.name ?? null;
       }
-      const totalMembers = membersRes.data.length;
-      const over = [...counts.values()].filter((c) => c >= AUTO_SELECT_MIN_VOTES && c / totalMembers >= AUTO_SELECT_THRESHOLD);
-      const maxC = over.length ? Math.max(...over) : 0;
-      const leaders = over.filter((c) => c === maxC);
-      setTieCount(leaders.length > 1 ? leaders.length : 0);
+      setVoteInfo({ pickName, decideAt: vs?.decide_at ?? null });
     } else {
       setTieCount(0);
+      setVoteInfo({ pickName: null, decideAt: null });
     }
 
-    // Last chat message
+    // Last chat message, skipping anyone this user has blocked.
+    const blocked = await refreshBlockedIds();
     const { data: msgs } = await supabase
       .from('plan_messages')
-      .select('body, users(display_name)')
+      .select('body, user_id, users(display_name)')
       .eq('plan_id', id!)
       .order('created_at', { ascending: false })
-      .limit(1);
-    if (msgs?.[0]) {
-      setLastMessage({ body: msgs[0].body, name: (msgs[0].users as any)?.display_name ?? '?' });
-    }
+      .limit(10);
+    const last = (msgs ?? []).find((m) => !blocked.has(m.user_id));
+    setLastMessage(last ? { body: last.body, name: (last.users as any)?.display_name ?? '?' } : null);
 
     setLoading(false);
   }
@@ -199,7 +208,7 @@ export default function PlanDetailScreen() {
       .select().single();
     if (!invite) return;
     logEvent('invite_shared', { planId: id!, properties: { method: 'share', invite_id: invite.id, from: 'crew_row' } });
-    Share.share({ message: `Pull up with us: ${plan.title}\n${inviteUrl(invite.token)}` });
+    Share.share({ message: `Pull up with us: ${plan.title}\n${WEB_JOIN_URL}/${invite.token}` });
   }
 
   function notifyMembers(event: string, extra?: Record<string, string>) {
@@ -325,6 +334,21 @@ export default function PlanDetailScreen() {
     if (error) { Alert.alert('Could not save arrival time', error.message); return; }
     setSettingArrival(false);
     fetchAll();
+  }
+
+  // Put the settled plan back where the crew actually talks. The web link's
+  // preview shows the spot, and works for people without the app.
+  async function sendSpotToChat() {
+    if (!currentUserId || !plan?.selected_place_name) return;
+    const { data: invite } = await supabase
+      .from('plan_invites')
+      .insert({ plan_id: id!, inviter_user_id: currentUserId, status: 'pending', expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() })
+      .select().single();
+    if (!invite) return;
+    const at = plan.arrival_time ?? plan.scheduled_for;
+    const when = at ? `, ${new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : '';
+    logEvent('spot_shared', { planId: id!, properties: { invite_id: invite.id } });
+    Share.share({ message: `📍 ${plan.selected_place_name}${when}\n${WEB_JOIN_URL}/${invite.token}` });
   }
 
   async function updateDepartureStatus(status: DepartureStatus) {
@@ -462,6 +486,9 @@ export default function PlanDetailScreen() {
             ) : (
               <Text style={styles.votingSub}>Browse venues and vote with your crew</Text>
             )}
+            {plan.voting_enabled && (voteInfo.pickName || voteInfo.decideAt) && (
+              <Text style={styles.votingSub}>{voteSummary(voteInfo, isHost, members.find((m) => m.role === 'host')?.users?.display_name)}</Text>
+            )}
             {(plan.voting_enabled || isHost) && (
               <HButton
                 label={plan.voting_enabled ? 'Swipe venues' : 'Pick the spot'}
@@ -482,7 +509,14 @@ export default function PlanDetailScreen() {
             <Label>Crew · {members.length}</Label>
             <View style={styles.crewRow}>
               {members.map((m, i) => (
-                <Avatar key={m.id} name={m.users?.display_name ?? '?'} index={i} size={38} />
+                <TouchableOpacity
+                  key={m.id}
+                  activeOpacity={0.7}
+                  disabled={m.user_id === currentUserId}
+                  onPress={() => openModerationMenu({ userId: m.user_id, userName: m.users?.display_name ?? 'Someone', planId: id! })}
+                >
+                  <Avatar name={m.users?.display_name ?? '?'} index={i} size={38} />
+                </TouchableOpacity>
               ))}
               <TouchableOpacity style={styles.addCircle} onPress={shareInviteLink}>
                 <Feather name="plus" size={17} color={COLORS.textSecondary} />
@@ -555,6 +589,7 @@ export default function PlanDetailScreen() {
                   <HButton label="Website" variant="ghost" size="sm" fullWidth onPress={() => Linking.openURL(venueDetails.website_url!)} />
                 )}
               </View>
+              <HButton label="Send to the chat" variant="ghost" size="sm" fullWidth onPress={sendSpotToChat} />
             </View>
           </Card>
 
@@ -607,10 +642,17 @@ export default function PlanDetailScreen() {
             <Label>Who's in</Label>
             <View style={styles.crewRow}>
               {members.map((m, i) => (
-                <View key={m.id} style={{ alignItems: 'center', gap: 4 }}>
+                // Tap someone else to report or block them.
+                <TouchableOpacity
+                  key={m.id}
+                  style={{ alignItems: 'center', gap: 4 }}
+                  activeOpacity={0.7}
+                  disabled={m.user_id === currentUserId}
+                  onPress={() => openModerationMenu({ userId: m.user_id, userName: m.users?.display_name ?? 'Someone', planId: id! })}
+                >
                   <Avatar name={m.users?.display_name ?? '?'} index={i} size={42} />
                   <Text style={styles.memberLabel}>{m.role === 'host' ? 'Host' : 'In'}</Text>
-                </View>
+                </TouchableOpacity>
               ))}
               <TouchableOpacity style={[styles.addCircle, { width: 42, height: 42, borderRadius: 21 }]} onPress={() => router.push(`/plan/${id}/invite`)}>
                 <Feather name="plus" size={17} color={COLORS.textSecondary} />
@@ -717,7 +759,7 @@ export default function PlanDetailScreen() {
               </View>
             )}
             <Text style={styles.footerHint}>
-              {myStatus === 'not_left' ? "Tap when you leave — your crew will know." : "Flips to \"I've arrived\" once you're moving."}
+              {myStatus === 'not_left' ? "Tap when you leave — your crew will know." : "Share your ETA and you're marked here when you arrive."}
             </Text>
             {myStatus === 'not_left' && destination && (
               <HButton

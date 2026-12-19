@@ -9,7 +9,9 @@ import { COLORS, FONTS, FONT_SIZE, SPACING, RADIUS, SHADOWS } from '@/constants'
 import { HButton } from '@/components/ui';
 
 export default function JoinScreen() {
-  const { token } = useLocalSearchParams<{ token: string }>();
+  // `claim` comes from the guest web page: a one-time code that moves what
+  // the person did there as a guest onto this account (claim_guest).
+  const { token, claim } = useLocalSearchParams<{ token: string; claim?: string }>();
   const router = useRouter();
   const [status, setStatus]   = useState<'loading' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState('');
@@ -20,9 +22,15 @@ export default function JoinScreen() {
     if (!tok) { setErrorMsg('Invalid invite link.'); setStatus('error'); return; }
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
-      await setPendingRoute(`/join/${tok}`);
+      await setPendingRoute(claim ? `/join/${tok}?claim=${encodeURIComponent(claim)}` : `/join/${tok}`);
       router.replace('/(auth)/login');
       return;
+    }
+    // Before joining, so the guest's seat becomes this account's instead of a
+    // second person in the plan. A stale or used code moves nothing.
+    if (claim) {
+      const { data: moved } = await supabase.rpc('claim_guest', { p_code: claim });
+      if (moved) logEvent('guest_claimed', { properties: { plans: moved } });
     }
     // join_plan validates the token server-side and is idempotent, so a link
     // works for everyone it's shared with until it expires.

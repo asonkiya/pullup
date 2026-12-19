@@ -1,0 +1,18 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "functions": {
+    "api/join.js": { "includeFiles": "join.html" }
+  },
+  "rewrites": [
+    { "source": "/join/:token/calendar.ics", "destination": "/api/calendar?token=:token" },
+    { "source": "/join/:token", "destination": "/api/join?token=:token" }
+  ],
+  "headers": [
+    {
+      "source": "/.well-known/apple-app-site-association",
+      "headers": [{ "key": "Content-Type", "value": "application/json" }]
+    }
+  ]
+}

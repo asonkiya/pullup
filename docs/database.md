@@ -59,6 +59,9 @@ A plan with its lifecycle state and venue selection.
 | `travel_mode_default` | travel_mode | Default `drive` |
 | `vibe` | text | Nullable — maps to venue types (Food, Drinks, Coffee, etc.) |
 | `arrival_time` | timestamptz | Nullable — "be there by" time set in LOCKED state |
+| `voting_enabled` | boolean | Default `true`. When false, only the host picks the venue |
+| `host_pick_candidate_id` | uuid FK | Nullable. The first spot the host liked: the default if the crew doesn't choose another. References `venue_candidates(id)` ON DELETE SET NULL |
+| `automation` | boolean | Default `true`. When false, the plan is never auto-started, auto-ended or reminded (App Review demo plans) |
 | `created_at` | timestamptz | Default `now()` |
 
 **Indexes:**
@@ -70,6 +73,7 @@ A plan with its lifecycle state and venue selection.
 - `plans_select_member` — members can read (via `my_plan_ids()`)
 - `plans_insert_creator` — only creator can insert
 - `plans_update_creator` — only creator can update
+- `plans_delete_creator` — only creator can delete (cascades to members, candidates, votes, messages)
 
 > **Note:** `plans_update_creator` checks `creator_user_id`, not `plan_members.role = 'host'`. In practice they're always the same person today (the creator is auto-inserted as host), but if you ever support promoting another member to host, this policy will need to widen.
 
@@ -94,6 +98,26 @@ Join table linking users to plans with their role and status.
 - `pm_insert_self` — can add yourself to a plan
 - `pm_update_self` — can update your own membership (departure status, RSVP)
 
+### `plan_pushes`
+
+Queue of reminder pushes written by `run_plan_automation()` and delivered by the
+`send-plan-pushes` edge function (see edge-functions.md). Server-only: RLS is on
+with no policies.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | bigint PK | Identity |
+| `plan_id` | uuid FK | Nullable (a report about a person has no plan), ON DELETE CASCADE |
+| `user_id` | uuid FK | Recipient, ON DELETE CASCADE |
+| `kind` | text | `tomorrow`, `vote`, `locked`, `host_pick`, `starting`, `leave`, `ended`, `arrived:<user id>`, `report:<report id>` |
+| `plan_time` | timestamptz | The plan time the push was for |
+| `title` / `body` | text | Push text |
+| `route` | text | Where a tap lands, nullable |
+| `created_at` | timestamptz | Default `now()` |
+| `sent_at` | timestamptz | Set when claimed for delivery |
+
+**Constraints:** `UNIQUE (plan_id, user_id, kind, plan_time)` — also the dedupe.
+
 ### `plan_invites`
 
 Shareable invite tokens for joining plans.
@@ -102,7 +126,7 @@ Shareable invite tokens for joining plans.
 |---|---|---|
 | `id` | uuid PK | Auto-generated |
 | `plan_id` | uuid FK | References `plans(id)` ON DELETE CASCADE |
-| `token` | text | Unique, used in deep links (`pullup://join/{token}`) |
+| `token` | text | Unique, used in invite links (`https://heypullup.com/join/{token}`, `pullup://join/{token}`) |
 | `inviter_user_id` | uuid FK | References `users(id)` |
 | `invitee_contact` | text | Nullable |
 | `status` | invite_status | Default `pending` |
@@ -199,6 +223,29 @@ Tracks when a user is actively sharing their location for a plan.
 - `lss_select` — any plan member can read all sessions for the plan
 - `lss_insert_self` / `lss_update_self` — users can only create/modify their own sessions
 
+**Arriving ends sharing** (`20261119000000_auto_arrive.sql`): a trigger on
+`location_points` checks each uploaded fix against the plan's spot, treating
+the fix as a circle of radius `accuracy_m`. With `d` the distance to the spot
+and `a` the accuracy:
+
+| Fix | Rule | Effect |
+|---|---|---|
+| At the spot | `d - a <= 30` and `a <= 30` | Starts the session's clock (`near_since`) |
+| Away | `d - a > 30` | Clears the clock |
+| Unclear | anything else (vague fix, typical indoors) | Nothing |
+
+Two minutes on the clock means arrived, confirmed by the next good fix or by
+the per-minute `arrive-due-sharers` cron (a phone standing still sends no
+fixes). Arriving sets `departure_status` to `arrived`, stops the session, and
+queues an "X is here" push to the crew plus "You're here. Location sharing is
+off." to the person. It only applies to a locked plan, no earlier than 3 hours
+before it. Setting `arrived` by hand stops the session too.
+
+The app has to send fixes that precise: within 400 m of the spot,
+`lib/locationSharing.ts` switches from coarse fixes every 150 m to GPS-grade
+fixes every 10 m. The table is in the realtime publication so the app can stop
+its GPS when the server ends a session.
+
 ### `location_points`
 
 GPS pings from active location share sessions.
@@ -251,6 +298,62 @@ Group chat messages within a plan.
 | `body` | text | Message content |
 | `created_at` | timestamptz | Default `now()` |
 
+### `content_reports`
+
+Reports of a message, person or plan, and one row per block. See moderation.md.
+Written only by `report_content()` and the `user_blocks` trigger; each insert
+pushes to the moderators.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid PK | Auto-generated |
+| `kind` | text | `message`, `user`, `plan`, `block` |
+| `reporter_user_id` | uuid FK | ON DELETE SET NULL |
+| `reported_user_id` | uuid FK | ON DELETE SET NULL |
+| `plan_id` | uuid FK | Nullable, ON DELETE SET NULL |
+| `message_id` | uuid | No FK: the report outlives the message |
+| `reason` | text | Chosen in the app |
+| `content` | text | Copy of what was reported, taken server-side |
+| `status` | text | `open` (default), `actioned`, `dismissed` |
+| `resolution` | text | What the moderator did |
+| `created_at` / `resolved_at` | timestamptz | |
+
+**RLS:** `content_reports_select_own` — reporters can read their own reports. No client writes.
+
+### `user_blocks`
+
+Who has blocked whom. The app hides a blocked person's messages; `notify`
+skips their pushes.
+
+| Column | Type | Notes |
+|---|---|---|
+| `blocker_user_id` | uuid FK | ON DELETE CASCADE |
+| `blocked_user_id` | uuid FK | ON DELETE CASCADE |
+| `created_at` | timestamptz | Default `now()` |
+
+**Constraints:** PK `(blocker_user_id, blocked_user_id)`; can't block yourself.
+
+**RLS:** select / insert / delete own rows (`blocker_user_id = auth.uid()`).
+
+### `blocked_terms`, `moderators`
+
+Server-only (RLS on, no policies). `blocked_terms(term)` is the word list for
+`clean_text()`. `moderators(user_id)` is who gets a push for each report.
+### `guest_claims`
+
+One-time codes that let a web guest carry their plans into the app
+(`code`, `guest_user_id`, `expires_at`: 30 days). Server-only.
+`create_guest_claim()` (guests only) returns the caller's code;
+`claim_guest(code)` (accounts only) moves the guest's `plan_members`,
+`venue_swipes`, `plan_messages` and the rest to the caller and deletes the
+guest. See website.md.
+
+### `invite_view_counts`
+
+Opens of an invite link on the guest page, one row per link per day
+(`token`, `day`, `views`). Written by `log_invite_view(token)`, which anyone
+can call; read by `funnel_report()` (analytics-queries.md). Server-only.
+
 ### `analytics_events`
 
 Funnel and monetization event tracking, written by `lib/analytics.ts` (fire-and-forget — never blocks the UI).
@@ -284,6 +387,14 @@ TRIGGER on auth.users AFTER INSERT
 
 Auto-creates a row in `public.users` when a new auth user signs up. Extracts `display_name` from `raw_user_meta_data`, falling back to the email prefix.
 
+### Moderation functions
+
+| Function | Who | What |
+|---|---|---|
+| `report_content(kind, reported_user_id, plan_id, message_id, reason)` | authenticated | Files a report. The caller must share the plan (or any plan) with what they report |
+| `clean_text(text)` | server | Replaces listed words with `***`. Runs in triggers on `plan_messages.body`, `plans.title`, `users.display_name` |
+| `mod_remove_content(report_id)`, `mod_eject_user(user_id)`, `mod_dismiss(report_id)` | SQL editor | Act on a report (moderation.md). `moderation_queue` lists open reports |
+
 ## Cascade behaviour
 
 Deleting a `plans` row cascades to:
@@ -311,3 +422,6 @@ So `delete from public.plans;` is a clean wipe of all plan data while leaving `u
 | `20260624082429_rename_google_place_id_to_mapbox_id.sql` | Renamed `google_place_id` column (intermediate rename, superseded below) |
 | `20260625041146_toggle_place_provider.sql` | Renamed column to `place_id` (generic); added `provider text not null default 'google'`; updated unique constraint |
 | `20260625043103_add_plan_destination_coords.sql` | Added `selected_place_lat`, `selected_place_lng` to `plans`; backfilled from `venue_candidates` |
+| `20261212000000_moderation.sql` | Word filter, `content_reports`, `user_blocks`, moderator pushes and tools |
+| `20261212010000_funnel_report.sql` | `funnel_report()`, `invite_view_counts`, `log_invite_view()` |
+| `20261213000000_guest_claim.sql` | `guest_claims`, `create_guest_claim()`, `claim_guest()`: web guests keep their plans in the app |

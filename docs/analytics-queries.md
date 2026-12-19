@@ -11,6 +11,27 @@ Events logged: `plan_created`, `plan_joined`, `venue_suggested`,
 
 ---
 
+## The funnel report (start here)
+
+```sql
+select * from funnel_report();     -- last 30 days
+select * from funnel_report(90);
+```
+
+One row per step: invite links opened → joined on the web / in the app → plans
+created → people who hosted → guests who became hosts → plans with a locked
+spot → plans where someone arrived → crews → crews that planned again → repeat
+rate.
+
+**Repeat rate is the number to watch.** A crew is a plan with 2+ people that is
+at least 14 days old; it "planned again" if another plan sharing at least 2 of
+those people was created within 14 days. Target: 40%.
+
+It reads the real tables, not logged events, and leaves out the demo world,
+dev logins and end-to-end test accounts. "Invite links opened" counts loads of
+the guest page by people who haven't joined yet (`log_invite_view`, called by
+`site/join.js`); chat-app link previews don't count.
+
 ## Weekly retention (the gate)
 
 Cohort users by the week they first did anything, then measure how many return

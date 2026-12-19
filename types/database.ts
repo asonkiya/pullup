@@ -40,6 +40,10 @@ export type PlanRow = {
   vibe: string | null;
   arrival_time: string | null;
   voting_enabled: boolean;
+  // False: never auto-started, auto-ended or reminded (see run_plan_automation).
+  automation: boolean;
+  // The first spot the host liked: the default if the crew doesn't pick another.
+  host_pick_candidate_id: string | null;
   created_at: string;
 };
 
@@ -101,7 +105,7 @@ export type VenueSelectionEventRow = {
   id: string;
   plan_id: string;
   venue_candidate_id: string;
-  selected_by_user_id: string;
+  selected_by_user_id: string | null;
   selection_type: SelectionType;
   created_at: string;
 };
@@ -150,6 +154,14 @@ export type PlanMessageRow = {
   created_at: string;
 };
 
+export type UserBlockRow = {
+  blocker_user_id: string;
+  blocked_user_id: string;
+  created_at: string;
+};
+
+export type ReportKind = 'message' | 'user' | 'plan';
+
 export type AnalyticsEventRow = {
   id: string;
   user_id: string | null;
@@ -175,7 +187,7 @@ export type Database = {
       };
       plans: {
         Row: PlanRow;
-        Insert: OptionalFields<Omit<PlanRow, 'id' | 'created_at'>, 'state' | 'scheduled_for' | 'anchor_lat' | 'anchor_lng' | 'selected_place_id' | 'selected_place_name' | 'selected_place_lat' | 'selected_place_lng' | 'travel_mode_default' | 'vibe' | 'arrival_time' | 'voting_enabled'>;
+        Insert: OptionalFields<Omit<PlanRow, 'id' | 'created_at'>, 'state' | 'scheduled_for' | 'anchor_lat' | 'anchor_lng' | 'selected_place_id' | 'selected_place_name' | 'selected_place_lat' | 'selected_place_lng' | 'travel_mode_default' | 'vibe' | 'arrival_time' | 'voting_enabled' | 'automation' | 'host_pick_candidate_id'>;
         Update: Partial<Omit<PlanRow, 'id' | 'created_at'>>;
         Relationships: [];
       };
@@ -233,6 +245,12 @@ export type Database = {
         Update: Partial<Omit<PlanMessageRow, 'id' | 'created_at'>>;
         Relationships: [];
       };
+      user_blocks: {
+        Row: UserBlockRow;
+        Insert: OptionalFields<UserBlockRow, 'created_at'>;
+        Update: Partial<UserBlockRow>;
+        Relationships: [];
+      };
       analytics_events: {
         Row: AnalyticsEventRow;
         Insert: OptionalFields<Omit<AnalyticsEventRow, 'id' | 'created_at'>, 'user_id' | 'plan_id' | 'properties_json'>;
@@ -244,9 +262,38 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      claim_guest: {
+        Args: { p_code: string };
+        Returns: number;
+      };
+      report_content: {
+        Args: {
+          p_kind: ReportKind;
+          p_reported_user_id?: string | null;
+          p_plan_id?: string | null;
+          p_message_id?: string | null;
+          p_reason?: string | null;
+        };
+        Returns: string;
+      };
       join_plan: {
         Args: { p_token: string };
         Returns: { plan_id: string; joined: boolean; invite_id: string; inviter_user_id: string }[];
+      };
+      cast_vote: {
+        Args: { p_candidate_id: string; p_direction: SwipeDirection };
+        Returns: { locked: boolean; tie: boolean; place_name: string | null }[];
+      };
+      vote_status: {
+        Args: { p_plan_id: string };
+        Returns: {
+          members: number;
+          voters: number;
+          tie: boolean;
+          leader_ids: string[];
+          host_pick_candidate_id: string | null;
+          decide_at: string | null;
+        }[];
       };
     };
     Enums: {

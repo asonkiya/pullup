@@ -6,9 +6,9 @@
 - Do not publish OTAs to the `production` channel until it's approved: the
   reviewer's build picks them up.
 
-## Build 8 (1.1.0, branch `feat/build-8`)
+## Build 9 (1.1.0, branch `feat/build-8`)
 Done on the branch:
-- [x] Version 1.1.0, so build 8 gets its own runtime and OTAs for it can't
+- [x] Version 1.1.0, so build 9 gets its own runtime and OTAs for it can't
       reach build 7.
 - [x] ETA sharing keeps running in the background (switch to Maps, lock the
       phone). Uses a location task started by the user's tap, so "While
@@ -22,15 +22,15 @@ Before building 8:
 - [x] Apple provider enabled in Supabase Auth (client ID
       `com.ahrimane.pullup`, 2026-10-31).
 - [x] heypullup.com live on Vercel (2026-11-16, see `docs/website.md`): site,
-      invite page and AASA file are up, so build 8's https invite links work.
+      invite page and AASA file are up, so build 9's https invite links work.
 - [ ] After build 7 is approved: App Store Connect privacy/support/marketing
       URLs → heypullup.com. Once no live build uses asonkiya.github.io/pullup,
       turn off GitHub Pages and delete the `docs/` copies (see website.md).
-- [x] `docs/review-notes.md` and `docs/privacy-policy.md` updated for build 8
-      (they go live on merge). When submitting build 8, paste the new notes
+- [x] `docs/review-notes.md` and `docs/privacy-policy.md` updated for build 9
+      (they go live on merge). When submitting build 9, paste the new notes
       into App Store Connect; the App Privacy answers don't change.
 
-After build 8 is live:
+After build 9 is live:
 - [ ] Move `supabase/deferred/hide_user_contact_columns.sql` into
       `supabase/migrations/` and push it (hides co-members' email, phone and
       push token; breaks build 7's original bundle, so not before).
@@ -40,7 +40,7 @@ After build 8 is live:
       `https://heypullup.com/join/<token>`; `pullup://` still works.
 - [x] AASA for `/join/*` and the no-app invite page are in `site/` (PR #15).
 - [x] "Join with a code" accepted only 6–12 characters, but tokens are 32,
-      so pasted links were rejected. Fixed (build 8 / next OTA).
+      so pasted links were rejected. Fixed (build 9 / next OTA).
 
 ### Other native-build items
 - [ ] Send `X-Ios-Bundle-Identifier` on client Google Places calls, then add

@@ -147,7 +147,10 @@ export default function RootLayout() {
         // Signed in: expo-router already routes pullup://join/<token> to the
         // join screen, so pushing here too would redeem it twice. Signed out:
         // park it; useProtectedRoute replays it after login.
-        if (!session) setPendingRoute(`/join/${token}`);
+        const claim = parsed.queryParams?.claim;
+        if (!session) {
+          setPendingRoute(typeof claim === 'string' ? `/join/${token}?claim=${encodeURIComponent(claim)}` : `/join/${token}`);
+        }
       }
     }
 

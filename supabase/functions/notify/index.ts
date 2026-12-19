@@ -74,15 +74,22 @@ function buildMessage(payload: NotifyPayload): { title: string; body: string } {
   }
 }
 
+// The app calls this natively; the guest web page (heypullup.com/join) calls
+// it from the browser, so every response carries CORS headers. supabase-js
+// also sends apikey and x-client-info.
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response(null, {
-      headers: {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, content-type',
-      },
-    });
-  }
+  if (req.method === 'OPTIONS') return new Response(null, { headers: CORS_HEADERS });
+  const res = await handle(req);
+  for (const [k, v] of Object.entries(CORS_HEADERS)) res.headers.set(k, v);
+  return res;
+});
+
+async function handle(req: Request): Promise<Response> {
 
   // Authenticate caller
   const authHeader = req.headers.get('Authorization');
@@ -167,11 +174,35 @@ Deno.serve(async (req) => {
     }
   }
 
+  // Nobody gets a push about someone they've blocked.
+  const { data: blocks } = await adminClient
+    .from('user_blocks')
+    .select('blocker_user_id')
+    .eq('blocked_user_id', actor_user_id);
+  if (blocks?.length) {
+    const blockers = new Set(blocks.map((r) => r.blocker_user_id));
+    recipients = recipients.filter((m) => !blockers.has(m.user_id));
+  }
+
   if (recipients.length === 0) {
     return new Response(JSON.stringify({ sent: 0 }), {
       headers: { 'Content-Type': 'application/json' },
     });
   }
+
+  // The text comes from the caller, so run it through the same word filter as
+  // stored content (clean_text, see the moderation migration).
+  const clean = async (text?: string) => {
+    if (!text) return text;
+    const { data } = await adminClient.rpc('clean_text', { p_text: text });
+    return typeof data === 'string' ? data : text;
+  };
+  const [actorName, planTitle, messageBody] = await Promise.all([
+    clean(payload.extra?.actor_name),
+    clean(payload.extra?.plan_title),
+    clean(payload.extra?.message_body),
+  ]);
+  payload.extra = { ...payload.extra, actor_name: actorName!, plan_title: planTitle!, message_body: messageBody };
 
   const { title, body } = buildMessage(payload);
 
@@ -236,4 +267,4 @@ Deno.serve(async (req) => {
   return new Response(JSON.stringify({ sent: messages.length, ok: okCount, errors: messages.length - okCount }), {
     headers: { 'Content-Type': 'application/json' },
   });
-});
+}

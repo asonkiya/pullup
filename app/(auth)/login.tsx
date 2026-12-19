@@ -14,7 +14,8 @@ import {
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { supabase } from '@/lib/supabase';
 import { hasPendingRoute } from '@/lib/pendingRoute';
-import { COLORS, FONTS, FONT_SIZE, SPACING, RADIUS, SHADOWS, PRIVACY_URL } from '@/constants';
+import { Feather } from '@expo/vector-icons';
+import { COLORS, FONTS, FONT_SIZE, SPACING, RADIUS, SHADOWS, WEB_TERMS_URL, WEB_PRIVACY_URL } from '@/constants';
 
 export default function LoginScreen() {
   const [mode, setMode]       = useState<'signin' | 'signup'>('signin');
@@ -22,6 +23,8 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [appleAvailable, setAppleAvailable] = useState(false);
+  // Nobody gets in without agreeing to the terms (App Store guideline 1.2).
+  const [agreed, setAgreed]   = useState(false);
 
   // Arriving from an invite link almost always means a new user.
   useEffect(() => {
@@ -29,7 +32,14 @@ export default function LoginScreen() {
     AppleAuthentication.isAvailableAsync().then(setAppleAvailable).catch(() => {});
   }, []);
 
+  function requireAgreed() {
+    if (agreed) return true;
+    Alert.alert('Agree to the terms first', 'Tick the box to agree to the Terms of Use and Privacy Policy.');
+    return false;
+  }
+
   async function signInWithApple() {
+    if (!requireAgreed()) return;
     try {
       const credential = await AppleAuthentication.signInAsync({
         requestedScopes: [
@@ -50,6 +60,9 @@ export default function LoginScreen() {
       if (name && data.user) {
         await supabase.from('users').update({ display_name: name }).eq('id', data.user.id);
       }
+      if (data.user && !data.user.user_metadata?.terms_accepted_at) {
+        await supabase.auth.updateUser({ data: { terms_accepted_at: new Date().toISOString() } });
+      }
     } catch (e: unknown) {
       if ((e as { code?: string }).code !== 'ERR_REQUEST_CANCELED') {
         Alert.alert('Sign in with Apple failed', e instanceof Error ? e.message : 'Try again.');
@@ -62,12 +75,17 @@ export default function LoginScreen() {
   async function submit() {
     const e = email.trim().toLowerCase();
     if (!e || !password) { Alert.alert('Enter your email and password'); return; }
+    if (!requireAgreed()) return;
     setLoading(true);
     if (mode === 'signin') {
       const { error } = await supabase.auth.signInWithPassword({ email: e, password });
       if (error) Alert.alert('Sign in failed', error.message);
     } else {
-      const { data, error } = await supabase.auth.signUp({ email: e, password });
+      const { data, error } = await supabase.auth.signUp({
+        email: e,
+        password,
+        options: { data: { terms_accepted_at: new Date().toISOString() } },
+      });
       if (error) {
         Alert.alert('Sign up failed', error.message);
       } else if (!data.session) {
@@ -90,21 +108,6 @@ export default function LoginScreen() {
           <Text style={styles.wordmark}>pull up</Text>
           <Text style={styles.tagline}>Pick a place. Share your ETA. See who's almost there.</Text>
         </View>
-
-        {appleAvailable && (
-          <View style={styles.form}>
-            <AppleAuthentication.AppleAuthenticationButton
-              buttonType={mode === 'signup'
-                ? AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP
-                : AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
-              buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
-              cornerRadius={RADIUS.button}
-              style={styles.appleBtn}
-              onPress={signInWithApple}
-            />
-            <Text style={styles.divider}>or use email</Text>
-          </View>
-        )}
 
         {/* Mode tabs */}
         <View style={styles.tabs}>
@@ -143,6 +146,24 @@ export default function LoginScreen() {
             autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
           />
           <TouchableOpacity
+            style={styles.agreeRow}
+            onPress={() => setAgreed((v) => !v)}
+            activeOpacity={0.7}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: agreed }}
+          >
+            <View style={[styles.checkbox, agreed && styles.checkboxOn]}>
+              {agreed && <Feather name="check" size={14} color="#fff" />}
+            </View>
+            <Text style={styles.agreeText}>
+              I agree to the{' '}
+              <Text style={styles.consentLink} onPress={() => Linking.openURL(WEB_TERMS_URL)}>Terms of Use</Text>
+              {' '}and{' '}
+              <Text style={styles.consentLink} onPress={() => Linking.openURL(WEB_PRIVACY_URL)}>Privacy Policy</Text>
+              . No abusive or objectionable content; we remove it and the people who post it.
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
             style={[styles.submitBtn, loading && styles.submitBtnDisabled]}
             onPress={submit}
             disabled={loading}
@@ -152,13 +173,19 @@ export default function LoginScreen() {
               {loading ? '…' : mode === 'signin' ? 'Sign in' : 'Create account'}
             </Text>
           </TouchableOpacity>
-          {mode === 'signup' && (
-            <Text style={styles.consent}>
-              By creating an account you agree to our{' '}
-              <Text style={styles.consentLink} onPress={() => Linking.openURL(PRIVACY_URL)}>
-                privacy policy
-              </Text>.
-            </Text>
+          {appleAvailable && (
+            <>
+              <Text style={styles.divider}>or</Text>
+              <AppleAuthentication.AppleAuthenticationButton
+                buttonType={mode === 'signup'
+                  ? AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP
+                  : AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+                buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+                cornerRadius={RADIUS.button}
+                style={styles.appleBtn}
+                onPress={signInWithApple}
+              />
+            </>
           )}
         </View>
       </KeyboardAvoidingView>
@@ -225,6 +252,18 @@ const styles = StyleSheet.create({
   submitBtnText: { color: '#fff', fontSize: FONT_SIZE.md, fontFamily: FONTS.semibold, includeFontPadding: false },
   appleBtn: { height: 52, width: '100%' },
   divider: { fontSize: FONT_SIZE.xs, fontFamily: FONTS.medium, color: COLORS.textFaint, textAlign: 'center', marginTop: SPACING.xs, includeFontPadding: false },
-  consent: { fontSize: FONT_SIZE.xs, fontFamily: FONTS.regular, color: COLORS.textSecondary, textAlign: 'center', marginTop: SPACING.sm, includeFontPadding: false, lineHeight: 16 },
+  agreeRow: { flexDirection: 'row', alignItems: 'flex-start', gap: SPACING.sm, paddingVertical: SPACING.xs },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxOn: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  agreeText: { flex: 1, fontSize: FONT_SIZE.xs, fontFamily: FONTS.regular, color: COLORS.textSecondary, includeFontPadding: false, lineHeight: 17 },
   consentLink: { color: COLORS.primary, fontFamily: FONTS.semibold },
 });

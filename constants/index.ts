@@ -114,16 +114,18 @@ export const SHADOWS = {
 } as const;
 
 // ─── Non-UI constants (unchanged) ─────────────────────────────────────────────
-export const SITE_URL       = 'https://heypullup.com';
-export const PRIVACY_URL    = `${SITE_URL}/privacy-policy`;
-/** Invite links are https so they're tappable everywhere; with the app
- *  installed iOS opens them in the app (universal links), otherwise they land
- *  on the site's invite page. */
-export const inviteUrl = (token: string) => `${SITE_URL}/join/${token}`;
-
 export const LOCATION_UPDATE_INTERVAL_MS    = 90_000;
 export const LOCATION_DISTANCE_THRESHOLD_M  = 150;
+// Within this distance of the spot, location switches to GPS-grade fixes every
+// few metres so the server can tell when you've arrived (30 m, held 2 minutes).
+export const LOCATION_NEAR_SPOT_M               = 400;
+export const LOCATION_NEAR_DISTANCE_THRESHOLD_M = 10;
+export const LOCATION_NEAR_UPDATE_INTERVAL_MS   = 15_000;
 export const DEFAULT_SHARE_SESSION_HOURS    = 6;
+// The auto-select rule runs in SQL (plan_vote_standing, used by cast_vote and
+// vote_status): once half the crew has voted, a spot locks with this many likes
+// from this share of the people who voted. Kept here for reference; keep the
+// two in step.
 export const AUTO_SELECT_THRESHOLD          = 0.6;
 // A spot never auto-locks on fewer right swipes than this — otherwise a host
 // swiping before anyone joins (1/1 = 100%) locks the plan alone.
@@ -136,3 +138,9 @@ export const AUTO_SELECT_MIN_VOTES         = 2;
 export type VenueProvider = 'google' | 'mapbox';
 export const VENUE_PROVIDER: VenueProvider =
   (process.env.EXPO_PUBLIC_VENUE_PROVIDER as VenueProvider) === 'mapbox' ? 'mapbox' : 'google';
+
+// ─── Web ──────────────────────────────────────────────────────────────────────
+// Join links that work without the app (site/api/join.js renders them).
+export const WEB_JOIN_URL = 'https://heypullup.com/join';
+export const WEB_TERMS_URL = 'https://heypullup.com/terms';
+export const WEB_PRIVACY_URL = 'https://heypullup.com/privacy-policy';
